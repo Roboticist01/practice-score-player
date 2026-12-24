@@ -249,6 +249,7 @@ async function read(buf, name) {
   if (sig.startsWith('PK') || new TextDecoder(b[0] === 0xFF ? 'utf-16le' : b[0] === 0xFE ? 'utf-16be' : 'utf-8').decode(buf.slice(0, 200)).includes('<')) return readMusicXML(buf);
   throw Error('This is not a score the player can read. It opens MusicXML (.musicxml, .xml, .mxl), MIDI, PDF and picture files.');
 }
+const UNNAMED = ' Titles and instrument names are not read in the browser, so every part starts as a piano: choose its sound under Instruments.';
 const SCANNED = 'These notes were read from a picture, so check them against the page. The metronome number is not read: set the tempo yourself. To correct a note, save as MusicXML and edit it in MuseScore.';
 let job = null, moves = [];
 function movements(at = 0) {
@@ -266,13 +267,13 @@ async function open(file) {
   job?.abort(); const mine = job = new AbortController(); P.open();
   say(`Reading ${file.name}`); await paint();
   try {
-    let buf = await file.arrayBuffer(), name = file.name, found = [];
+    let buf = await file.arrayBuffer(), name = file.name, found = [], named = true;
     const sig = String.fromCharCode(...new Uint8Array(buf, 0, Math.min(8, buf.byteLength)));
     const picture = isPicture(sig, name);
-    if (picture) { say(`Sending ${name} to the converter`, 0); found = await convertPicture(buf, (t, p) => { if (job === mine) say(t, p); }, mine.signal); buf = found[0]; name = name.replace(/\.\w+$/, '.mxl'); }
+    if (picture) { say(`Opening ${name}`, 0); const got = await convertPicture(buf, (t, p) => { if (job === mine) say(t, p); }, mine.signal); found = got.files; named = got.names; buf = found[0]; name = name.replace(/\.\w+$/, '.mxl'); }
     if (job !== mine) return;
     const before = moves; moves = found;
-    try { say(); await present(buf, name, { zoom: +$('zoom').value }); if (picture && job === mine) say(SCANNED); } catch (e) { moves = before; throw e; }
+    try { say(); await present(buf, name, { zoom: +$('zoom').value }); if (picture && job === mine) say(SCANNED + (named ? '' : UNNAMED)); } catch (e) { moves = before; throw e; }
   } catch (e) { if (job === mine && !mine.signal.aborted) { console.warn(e); say(e instanceof TypeError ? 'The converter could not be reached. Check that it is still running.' : e.message); } }
 }
 $('cancel').onclick = () => { job?.abort(); say(); };

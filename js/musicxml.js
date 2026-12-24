@@ -82,9 +82,11 @@ window.parseMusicXML = xml => {
   // First pass: each measure is as long as its longest part.
   const partEls = kids(root, 'part'), allMeasures = partEls.map(p => kids(p, 'measure'));
   const read = [];
+  // Audiveris calls every part Voice when it finds no names.
+  const unnamed = score.scanned && Object.values(defs).every(d => txt(d, 'part-name') === 'Voice');
 
   partEls.forEach((el, pi) => {
-    const def = defs[el.id], own = ((def && txt(def, 'part-name')) || `Part ${pi + 1}`).replace(/\s+/g, ' '), name = /[a-z]{2}/i.test(own) || !section[el.id] ? own : `${section[el.id]} ${own}`, inst = {};
+    const def = defs[el.id], own = ((def && !unnamed && txt(def, 'part-name')) || `Part ${pi + 1}`).replace(/\s+/g, ' '), name = /[a-z]{2}/i.test(own) || !section[el.id] ? own : `${section[el.id]} ${own}`, inst = {};
     for (const m of def ? kids(def, 'midi-instrument') : []) inst[m.id] = {
       prog: num(m, 'midi-program', NaN) - 1, drum: num(m, 'midi-unpitched', NaN) - 1,
       ch: num(m, 'midi-channel', 0), vol: num(m, 'volume', 80), pan: num(m, 'pan', 0)

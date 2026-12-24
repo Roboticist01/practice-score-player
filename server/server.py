@@ -9,13 +9,13 @@
 
 Only Python's standard library is needed. Settings are environment variables; see the README.
 """
-import json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
+import io, json, os, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
 from collections import OrderedDict
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PUBLIC = {"index.html", "style.css", "js", "lib", "sounds"}
+PUBLIC = {"index.html", "style.css", "js", "lib", "sounds", "omr"}
 env = os.environ.get
 HOST, PORT = env("HOST", "127.0.0.1"), int(env("PORT", "8000"))
 MAX_BYTES = int(env("MAX_MB", "40")) * 1024 * 1024
@@ -152,6 +152,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", ORIGIN)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        if self.path.startswith("/omr/"):
+            self.send_header("Accept-Ranges", "bytes")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
 
@@ -198,7 +200,27 @@ class Handler(SimpleHTTPRequestHandler):
         if top not in PUBLIC or path.is_dir():
             self.send_error(404)
             return None
-        return super().send_head()
+        # Reading PDFs in the browser needs parts of files, which the standard library does not send.
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if not m or not path.is_file():
+            return super().send_head()
+        size = path.stat().st_size
+        first, last = int(m[1]), min(int(m[2] or size - 1), size - 1)
+        if first > last:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return None
+        with path.open("rb") as f:
+            f.seek(first)
+            data = f.read(last - first + 1)
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        return io.BytesIO(data)
 
     def do_POST(self):
         self.close_connection = True  # an unread body must not be taken for the next request
@@ -240,7 +262,7 @@ if __name__ == "__main__":
         threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=sweep, daemon=True).start()
     print(f"Score player: http://{'localhost' if HOST in ('127.0.0.1', '0.0.0.0') else HOST}:{PORT}")
-    print(f"Reading PDFs with {AUDIVERIS}" if AUDIVERIS else "Audiveris was not found, so PDFs cannot be opened. Set AUDIVERIS to its path.")
+    print(f"Reading PDFs with {AUDIVERIS}" if AUDIVERIS else "Audiveris was not found, so PDFs will be read in the browser, which is slower. Set AUDIVERIS to its path.")
     try:
         ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
     except KeyboardInterrupt:
