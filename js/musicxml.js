@@ -65,7 +65,8 @@ window.parseMusicXML = xml => {
   const score = {
     xml, title: (work && txt(work, 'work-title')) || txt(root, 'movement-title'),
     composer: ident ? kids(ident, 'creator').find(c => c.getAttribute('type') === 'composer')?.textContent.trim() ?? '' : '',
-    parts: [], measures: [], tempos: [], beat: null
+    parts: [], measures: [], tempos: [], beat: null,
+    scanned: ident ? [...ident.querySelectorAll('software')].some(x => /audiveris/i.test(x.textContent)) : false
   };
   const words = [];
   const defs = Object.fromEntries(kids(kid(root, 'part-list'), 'score-part').map(p => [p.id, p]));
@@ -90,7 +91,8 @@ window.parseMusicXML = xml => {
     };
     const first = Object.values(inst)[0] ?? {}, guess = programFromName(name);
     let prog = first.prog;
-    if (!(prog >= 0) || (prog === 0 && guess !== undefined)) prog = guess ?? 0;
+    // Audiveris gives every named part a voice sound, so only the name can be trusted there.
+    if (!(prog >= 0) || score.scanned || (prog === 0 && guess !== undefined)) prog = guess ?? 0;
     const part = { name, prog, drums: first.ch === 10, vol: (first.vol ?? 80) / 100, pan: Math.max(-1, Math.min(1, (first.pan ?? 0) / 90)), notes: [] };
     let div = 1, trans = 0, fifths = 0, beats = 4, beatType = 4, pizz = false, unpitched = 0;
     const dyn = [], wedges = [], pedals = [], open = {}; let wedge, pedal;

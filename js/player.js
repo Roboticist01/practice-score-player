@@ -28,7 +28,7 @@ window.Player = class {
     this.strips?.forEach((s, i) => { const m = this.mix[i]; s.gain.gain.setTargetAtTime(m.mute || (solo && !m.solo) ? 0 : m.vol * k, this.ctx.currentTime, .015); });
   }
   // Quarter notes per minute at a playing position.
-  tempoAt(q) {
+  tempoAt(q) { // used for playing and for the MIDI file
     if (this.steady) return this.bpm;
     let b = this.base; for (const t of this.tl.tempos) { if (t.q > q + 1e-6) break; b = t.bpm; } return b * this.bpm / this.base;
   }

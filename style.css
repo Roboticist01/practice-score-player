@@ -38,7 +38,10 @@ header input[type=range]{accent-color:#fff;color-scheme:dark;display:block}
 .pct [aria-pressed=true]{background:#fff;color:#6d1229}
 .last input{width:4.6em;height:36px;background:none;border:1px solid #ffffff59;border-radius:4px;text-align:center}
 #written{color:var(--soft);font-size:14px;max-width:270px}
-#msg{flex:none;padding:10px max(16px,2.5vw);background:var(--cue);color:light-dark(#fff,#04282b);font-weight:500}
+#note{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px max(16px,2.5vw);background:var(--cue);color:light-dark(#fff,#04282b);font-weight:500}
+#msg{flex:1 1 260px;max-width:900px}#note button{height:44px;padding:0 14px;border:1px solid;background:none;border-radius:4px}#prog{flex:0 1 220px;height:10px;accent-color:light-dark(#fff,#04282b)}
+.saves{display:flex;flex-wrap:wrap;gap:8px}.saves button{height:44px;padding:0 14px;border:1px solid var(--rule);background:none;border-radius:4px;font-weight:500}.saves button:hover{border-color:currentColor}
+#movement{height:40px;flex:1;border:1px solid var(--rule);border-radius:4px;background:var(--side)}
 main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px}
 #view{overflow:auto;position:relative;padding:20px}
 #paper{position:relative;background:var(--paper);box-shadow:0 2px 10px #25090f33;padding:16px 8px;min-height:200px;cursor:pointer}

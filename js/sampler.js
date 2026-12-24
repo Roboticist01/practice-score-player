@@ -10,6 +10,7 @@ const MAP = [G, G, G, G, 'electric_piano_1', 'electric_piano_1', 'harpsichord', 
   ...Array(8).fill('clarinet'), S, S, S, 'choir_aahs', S, S, S, S, ...Array(8).fill(S), 'banjo', 'banjo', 'banjo', 'harpsichord', 'marimba', 'oboe', 'violin', 'oboe', ...Array(16).fill('marimba')];
 window.INSTRUMENTS = [...new Set(MAP)].sort();
 window.instrumentFor = prog => MAP[prog] ?? G;
+window.programOf = name => Math.max(0, MAP.indexOf(name));
 window.niceName = n => { const s = n.replace(/_1$/, '').replace(/_/g, ' ').replace('acoustic grand ', '').replace('choir aahs', 'choir').replace('electric bass finger', 'electric bass'); return s[0].toUpperCase() + s.slice(1); };
 const DECAY = /piano|harpsichord|celesta|glock|vibra|marimba|xylo|bells|guitar_|bass_|acoustic_bass|pizz|harp|timpani|banjo/;
 const RING = /celesta|glock|vibra|bells|harp$|timpani/;

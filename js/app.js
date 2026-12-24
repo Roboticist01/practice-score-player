@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const P = new Player(), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 let score = null, osmd = null, boxes = [], zoomed = 0, token = 0, lastSystem = -1, fileInfo = null;
 const mmss = s => { s = Math.round(s); return `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`; };
-const say = (t = '') => { $('msg').textContent = t; $('msg').hidden = !t; };
+const say = (t = '', busy) => { $('msg').textContent = t; $('note').hidden = !t; $('cancel').hidden = $('prog').hidden = busy === undefined; $('close').hidden = busy !== undefined; if (busy !== undefined) $('prog').value = busy; };
 const paint = () => new Promise(r => setTimeout(r, 40));
 
 // The last score and its settings are kept in this browser, so a reload carries on.
@@ -57,7 +57,7 @@ async function toggle() {
   if (!score) return;
   if (P.playing) { P.pause(); icon(); save(); return; }
   const mine = token; P.open().resume();
-  if (P.pending) { say('Loading the instruments'); await P.pending; if (mine !== token) return; say(); }
+  if (P.pending) { const was = $('msg').textContent; say('Loading the instruments'); await P.pending; if (mine !== token) return; if ($('msg').textContent === 'Loading the instruments') say(was); }
   if (P.playing) return;
   lastSystem = -1; P.play(); icon();
 }
@@ -238,24 +238,52 @@ async function show(s, name, set = {}) {
   const half = s.beat >= 2, dot = [1.5, 3, .75].includes(s.beat), stem = s.beat >= 4 ? '' : NOTE[s.beat] ?? (s.beat < 1 ? NOTE[.5] : NOTE[1]);
   $('beat').innerHTML = `<ellipse cx="7" cy="28" rx="5.4" ry="3.8" transform="rotate(-20 7 28)" stroke-width="1.6"${half ? ' fill="none"' : ''}/><path d="${stem}" fill="none" stroke-width="1.6"/>${dot ? '<circle cx="18" cy="28" r="1.8" stroke="none"/>' : ''}`;
   setLoop(); partList(); showTempo(); icon(); byline();
-  $('paper').hidden = !s.xml; $('roll').hidden = !!s.xml; $('zoom').parentNode.hidden = !s.xml; $('sheet').replaceChildren(); $('hl').style.display = $('line').style.display = 'none';
+  $('savexml').hidden = $('paper').hidden = !s.xml; $('roll').hidden = !!s.xml; $('zoom').parentNode.hidden = !s.xml; $('sheet').replaceChildren(); $('hl').style.display = $('line').style.display = 'none';
   P.q = clamp(set.q || 0, 0, tl.total); if (P.q >= tl.total - .01) P.q = 0;
   loadSounds(); if (s.xml) await engrave(); else draw(true);
 }
 async function read(buf, name) {
   const b = new Uint8Array(buf, 0, Math.min(8, buf.byteLength)), sig = String.fromCharCode(...b), ext = name.split('.').pop().toLowerCase();
-  if (sig.startsWith('%PDF') || /^(png|jpe?g|heic|gif|webp|tiff?)$/.test(ext)) throw Error('That file is a picture of a score, so there are no notes in it to play. Turn it into MusicXML with a music scanner such as Audiveris (free), then open the result here.');
   if (/^(mscz|mscx|sib|musx|mus|dorico|gp\w?|ove|enc|cap\w?)$/.test(ext)) throw Error(`A .${ext} file can only be read by the program that made it. Open it there, export it as MusicXML, then open that file here.`);
   if (sig.startsWith('MThd') || sig.startsWith('RIFF')) { try { return readMIDI(buf); } catch (e) { throw e instanceof RangeError ? Error('This MIDI file is cut short or damaged.') : e; } }
   if (sig.startsWith('PK') || new TextDecoder(b[0] === 0xFF ? 'utf-16le' : b[0] === 0xFE ? 'utf-16be' : 'utf-8').decode(buf.slice(0, 200)).includes('<')) return readMusicXML(buf);
-  throw Error('This is not a score the player can read. It opens MusicXML (.musicxml, .xml, .mxl) and MIDI files.');
+  throw Error('This is not a score the player can read. It opens MusicXML (.musicxml, .xml, .mxl), MIDI, PDF and picture files.');
+}
+const SCANNED = 'These notes were read from a picture, so check them against the page. The metronome number is not read: set the tempo yourself. To correct a note, save as MusicXML and edit it in MuseScore.';
+let job = null, moves = [];
+function movements(at = 0) {
+  $('mvlabel').hidden = moves.length < 2;
+  $('movement').innerHTML = moves.map((_, i) => `<option value="${i}">${i + 1} of ${moves.length}</option>`).join(''); $('movement').value = at;
+}
+$('movement').onchange = async e => { const i = +e.target.value; try { await present(moves[i], fileInfo, { zoom: +$('zoom').value }, i); say(SCANNED); } catch (err) { say(err.message); } };
+// Shows a score file and remembers it for the next visit.
+async function present(buf, name, set, at = 0) {
+  const s = await read(buf, name); fileInfo = name; movements(at);
+  store.set('file', { name, buf, moves, at }); await show(s, name, set); save();
 }
 async function open(file) {
   if (!file) return;
-  P.open(); say(`Reading ${file.name}`); await paint();
-  try { const buf = await file.arrayBuffer(), s = await read(buf, file.name); say(); store.set('file', { name: file.name, buf }); await show(s, file.name, { zoom: +$('zoom').value }); save(); }
-  catch (e) { console.error(e); say(e.message); }
+  job?.abort(); const mine = job = new AbortController(); P.open();
+  say(`Reading ${file.name}`); await paint();
+  try {
+    let buf = await file.arrayBuffer(), name = file.name, found = [];
+    const sig = String.fromCharCode(...new Uint8Array(buf, 0, Math.min(8, buf.byteLength)));
+    const picture = isPicture(sig, name);
+    if (picture) { say(`Sending ${name} to the converter`, 0); found = await convertPicture(buf, (t, p) => { if (job === mine) say(t, p); }, mine.signal); buf = found[0]; name = name.replace(/\.\w+$/, '.mxl'); }
+    if (job !== mine) return;
+    const before = moves; moves = found;
+    try { say(); await present(buf, name, { zoom: +$('zoom').value }); if (picture && job === mine) say(SCANNED); } catch (e) { moves = before; throw e; }
+  } catch (e) { if (job === mine && !mine.signal.aborted) { console.warn(e); say(e instanceof TypeError ? 'The converter could not be reached. Check that it is still running.' : e.message); } }
 }
+$('cancel').onclick = () => { job?.abort(); say(); };
+$('close').onclick = () => say();
+
+function download(blob, ext) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = ($('title').textContent.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'score') + ext;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('savemidi').onclick = () => score && download(writeMIDI(score, P.tl, P), '.mid');
+$('savexml').onclick = () => score?.xml && download(new Blob([score.xml], { type: 'application/vnd.recordare.musicxml+xml' }), '.musicxml');
 $('file').onchange = e => { open(e.target.files[0]); e.target.value = ''; };
 let over = 0;
 addEventListener('dragenter', e => { e.preventDefault(); over++; $('drop').hidden = false; });
@@ -266,7 +294,7 @@ addEventListener('pagehide', () => P.pause());
 
 (async () => {
   const [file, set] = await Promise.all([store.get('file'), store.get('settings')]);
-  if (file) try { return await show(await read(file.buf, file.name), file.name, set); } catch (e) { console.error(e); }
+  if (file) try { moves = file.moves ?? []; fileInfo = file.name; movements(file.at); return await show(await read(file.buf, file.name), file.name, set); } catch (e) { console.error(e); moves = []; movements(); }
   await show(parseMusicXML(sampleScore()), 'Canon', file ? {} : set);
 })();
 window.scorePlayer = P;
