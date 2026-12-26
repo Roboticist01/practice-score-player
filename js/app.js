@@ -60,7 +60,7 @@ async function toggle() {
   const mine = token; P.open().resume();
   if (P.pending) { const was = $('msg').textContent; say('Loading the instruments'); await P.pending; if (mine !== token) return; if ($('msg').textContent === 'Loading the instruments') say(was); }
   if (P.playing) return;
-  lastSystem = -1; P.play(); icon();
+  lastSystem = -1; P.play(); icon(); draw(true);
 }
 $('play').onclick = toggle;
 P.onend = () => { icon(); draw(true); };
@@ -285,7 +285,7 @@ async function read(buf, name) {
   if (sig.startsWith('PK') || new TextDecoder(b[0] === 0xFF ? 'utf-16le' : b[0] === 0xFE ? 'utf-16be' : 'utf-8').decode(buf.slice(0, 200)).includes('<')) return readMusicXML(buf);
   throw Error('This is not a score the player can read. It opens MusicXML (.musicxml, .xml, .mxl), MIDI, PDF and picture files.');
 }
-const SCANNED = 'These notes were read from a picture, so check them against the page, and set the tempo yourself. To correct a note, save as MusicXML and edit it in MuseScore.';
+const SCANNED = 'These notes were read from a picture, so check them and the tempo against the page. To correct a note, save as MusicXML and edit it in MuseScore.';
 let job = null, moves = []; // moves: { xml, from, to } for each movement of a score read from pages
 function movements(at = 0) {
   $('mvlabel').hidden = moves.length < 2;
