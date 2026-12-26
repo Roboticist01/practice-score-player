@@ -11,7 +11,8 @@ window.isPicture = (sig, name) => sig.startsWith('%PDF') || /^\x89PNG|^\xff\xd8\
 window.findReader = async signal => {
   try { const r = await api('health', { signal }), h = r.ok && await r.json(); if (h.pdf) return { server: true, readers: h.readers || 1, maxBytes: h.maxBytes }; } catch (e) { if (signal?.aborted) throw e; }
   const phone = matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 600;
-  return { server: false, readers: phone ? 1 : Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) >> 1, (navigator.deviceMemory || 4) >> 1)) };
+  // Each reader keeps one core busy and takes about 1.3 GB. One core is left for the page itself.
+  return { server: false, readers: phone ? 1 : Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1, (navigator.deviceMemory || 6) >> 1)) };
 };
 
 // The number of pages in a PDF, from its page tree. Null if it cannot be told without a full PDF reader.
@@ -65,7 +66,7 @@ async function onServer(buf, pages, { reader, signal, got, tell }) {
 }
 
 // How far through a page each step begins, from timings in a browser.
-const STEPS = { LOAD: 0, BINARY: .06, GRID: .12, HEADERS: .2, BEAMS: .25, LEDGERS: .35, HEADS: .4, STEMS: .7, REDUCTION: .74, TEXTS: .77, MEASURES: .87, CHORDS: .88, SYMBOLS: .92, RHYTHMS: .97, PAGE: .99 };
+const STEPS = { LOAD: 0, BINARY: .02, GRID: .07, HEADERS: .18, BEAMS: .22, LEDGERS: .3, HEADS: .34, STEMS: .55, REDUCTION: .7, TEXTS: .73, MEASURES: .79, CHORDS: .8, SYMBOLS: .92, RHYTHMS: .97, PAGE: .99 };
 const KINDS = [[/^%PDF/, '.pdf'], [/^\x89PNG/, '.png'], [/^(II\*\0|MM\0\*)/, '.tif']];
 
 // The browser opens JPEG and other pictures itself, as the Java engine takes many minutes over a JPEG.

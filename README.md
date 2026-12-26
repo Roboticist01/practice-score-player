@@ -8,7 +8,7 @@ Set the tempo in beats per minute, by tapping, as a share of the written speed, 
 
 ### As a static site
 
-Upload the folder to any static host, such as GitHub Pages. PDFs and pictures (PNG, JPEG, TIFF) are read in the visitor's browser, so nothing is uploaded. This takes a minute or more for each page, and up to 2 GB of memory for each page read at the same time.
+Upload the folder to any static host, such as GitHub Pages. PDFs and pictures (PNG, JPEG, TIFF) are read in the visitor's browser, so nothing is uploaded. The first page takes about a minute, and later ones 10 to 40 seconds each, depending on the computer. Each page read at the same time needs up to 2 GB of memory.
 
 The host must be able to send parts of files (HTTP range requests). GitHub Pages does; `python3 -m http.server` does not. To try it on your own computer, run this and open http://localhost:8000:
 
@@ -20,7 +20,7 @@ You can also open `index.html` straight from disk, but then only MusicXML and MI
 
 ### With the converter server
 
-The server is many times faster, which matters for long scores. The page uses it whenever it is there. With Docker:
+The server is four to five times faster, which matters for long scores. The page uses it whenever it is there. With Docker:
 
 ```bash
 docker build -t score-player .
@@ -46,7 +46,7 @@ The server has no accounts or rate limits. Put it behind a proxy with HTTPS and 
 
 A PDF of more than ten pages opens with a choice of pages. Several pages are read at the same time, and you can listen to the first ones while the rest are read. The pages of your last three PDFs are kept in the browser: stop at any point, open the same file again later, and it carries on where it left off. A page that cannot be read is skipped and named at the end.
 
-On a computer with four processors, a conductor's score took about 3 seconds a page on the server and 50 seconds a page in the browser. For 120 pages that is about 7 minutes or an hour and 40 minutes.
+On a computer with four processors, a conductor's score took about 3 seconds a page on the server and 12 seconds a page in the browser, three pages at a time. For 120 pages that is about 6 minutes or 25 minutes.
 
 The pages are then joined into one score. Instruments are followed from page to page by name, clef, key signature and order, so staves left out where an instrument rests are filled with rests. Movements are found and can be chosen under Files. The notation is drawn a few pages at a time, and turns as the music plays.
 
@@ -72,7 +72,7 @@ Notes read from a PDF need checking. In tests against known scores, clean piano,
 
 ## Credits
 
-- PDF reading: [Audiveris](https://github.com/Audiveris/audiveris), AGPL-3.0 (`omr/LICENSE`). The Docker image downloads it unmodified. The browser version in `omr/jars` is release 5.11.0 with the changes in `omr/patch`, and includes the libraries it is released with
+- PDF reading: [Audiveris](https://github.com/Audiveris/audiveris), AGPL-3.0 (`omr/LICENSE`). The Docker image downloads release 5.11.0 and uses it with the faster versions of a few classes in `omr/pages`, which give the same results. The browser version in `omr/jars` is the same release with those and the changes in `omr/patch`, and includes the libraries it is released with
 - Words in the browser: [Tesseract.js](https://github.com/naptha/tesseract.js), Apache-2.0, with the English data of Tesseract (`omr/words`)
 - Java in the browser: built with [CheerpJ](https://cheerpj.com), loaded from its maker's servers. It is free for personal and non-commercial open-source use; business use needs a licence
 - Notation: [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org), BSD-3-Clause (`lib/`)

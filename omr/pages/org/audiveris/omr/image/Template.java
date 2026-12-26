@@ -1,4 +1,4 @@
-// Changed for the browser on 2026-12-24 from Audiveris 5.11.0: evaluate reads key points from arrays.
+// Changed on 2026-12-26 from Audiveris 5.11.0, for speed and with the same results: evaluate compares pixels as bits, and may stop early.
 //------------------------------------------------------------------------------------------------//
 //                                                                                                //
 //                                          T e m p l a t e                                       //
@@ -33,6 +33,7 @@ import org.audiveris.omr.sheet.ProcessingSwitch;
 import org.audiveris.omr.sheet.Scale;
 import org.audiveris.omr.sheet.Scale.InterlineScale;
 import org.audiveris.omr.ui.symbol.MusicFamily;
+import org.audiveris.omr.util.HorizontalSide;
 import org.audiveris.omr.util.ByteUtil;
 
 import org.slf4j.Logger;
@@ -110,11 +111,24 @@ public class Template
      */
     private final Map<Anchor, Point2D> offsets = new EnumMap<>(Anchor.class);
 
+    /** The offsets as whole numbers, once asked for. */
+    private final Point[] rounded = new Point[Anchor.values().length];
+
     /** Collection of key points lazily computed for this template. */
     private List<PixelDistance> keyPoints;
-    private volatile int[] keyX;
-    private int[] keyY;
-    private int[] keyS;
+
+    /** The key points as bits. */
+    private volatile int[] masks;
+
+    private int maskWords;
+
+    private int maskRows;
+
+    private int foreCount;
+
+    private int backCount;
+
+    private int holeCount;
 
     //~ Constructors -------------------------------------------------------------------------------
 
@@ -208,53 +222,94 @@ public class Template
                             Anchor anchor,
                             DistanceTable distances)
     {
-        final Point ul = upperLeft(x, y, anchor);
+        return evaluate(x, y, anchor, distances, Double.MAX_VALUE);
+    }
 
-        // Loop through template key positions and read related distance.
-        // Compute the mean value on all distances read
-        final int imgWidth = distances.getWidth();
-        final int imgHeight = distances.getHeight();
-        final double foreWeight = constants.foreWeight.getValue();
-        final double backWeight = constants.backWeight.getValue();
-        final double holeWeight = constants.holeWeight.getValue();
-        double weights = 0; // Sum of weights
-        double total = 0; // Sum of weighted distances
+    /**
+     * Same as above, but gives up once the result is sure to be over a limit, and then returns some value over it.
+     * <p>
+     * Pixels are compared 32 at a time: the template and the table are both kept as bits, one set for each kind of pixel.
+     */
+    public double evaluate (int x,
+                            int y,
+                            Anchor anchor,
+                            DistanceTable distances,
+                            double limit)
+    {
+        final Bits bits = Bits.of(distances);
+        final int foreWeight = bits.foreWeight;
+        final int backWeight = bits.backWeight;
+        final int holeWeight = bits.holeWeight;
+        int[] m = masks;
 
-        if (keyX == null) {
-            final List<PixelDistance> pts = getKeyPoints();
-            final int n = pts.size();
-            final int[] kx = new int[n];
-            final int[] ky = new int[n];
-            final int[] ks = new int[n];
-            for (int i = 0; i < n; i++) {
-                final PixelDistance pix = pts.get(i);
-                kx[i] = pix.x;
-                ky[i] = pix.y;
-                ks[i] = (pix.d == 0) ? 0 : ((pix.d > 0) ? 1 : 2);
-            }
-            keyY = ky;
-            keyS = ks;
-            keyX = kx;
+        if (m == null) {
+            m = buildMasks();
         }
-        final int[] kx = keyX;
-        final int[] ky = keyY;
-        final int[] ks = keyS;
+
+        final Point ul = upperLeft(x, y, anchor);
         final int ox = ul.x;
         final int oy = ul.y;
+        final int words = maskWords;
 
-        for (int i = 0; i < kx.length; i++) {
-            final int nx = ox + kx[i];
-            final int ny = oy + ky[i];
-            if ((nx >= 0) && (nx < imgWidth) && (ny >= 0) && (ny < imgHeight)) {
-                final int actualDist = distances.getValue(nx, ny);
-                if (actualDist != ChamferDistance.VALUE_UNKNOWN) {
-                    final int kind = ks[i];
-                    final double weight = (kind == 0) ? foreWeight : ((kind == 1) ? backWeight : holeWeight);
-                    if ((actualDist == 0) != (kind == 0)) {
-                        total += weight;
-                    }
-                    weights += weight;
+        if ((ox < -Bits.MARGIN) || (ox + (32 * words) > (bits.width + Bits.MARGIN))) {
+            return evaluateByPixel(ox, oy, distances);
+        }
+
+        final double most = limit * ((foreCount * foreWeight) + (backCount * backWeight) + (holeCount * holeWeight));
+        final int[] zero = bits.zero;
+        final int[] more = bits.more;
+        final int shift = (ox + Bits.MARGIN) & 31;
+        final int first = (ox + Bits.MARGIN) >> 5;
+        int weights = 0;
+        int total = 0;
+
+        for (int r = 0, i = 0; r < maskRows; r++) {
+            final int ny = oy + r;
+
+            if ((ny < 0) || (ny >= bits.height)) {
+                i += 3 * words;
+                continue;
+            }
+
+            int p = (ny * bits.stride) + first;
+
+            for (int w = 0; w < words; w++, p++, i += 3) {
+                final int z;
+                final int n;
+
+                if (shift == 0) {
+                    z = zero[p];
+                    n = more[p];
+                } else {
+                    z = (zero[p] >>> shift) | (zero[p + 1] << (32 - shift));
+                    n = (more[p] >>> shift) | (more[p + 1] << (32 - shift));
                 }
+
+                final int fore = m[i];
+                final int back = m[i + 1];
+                final int hole = m[i + 2];
+
+                if (fore != 0) {
+                    final int bad = foreWeight * Integer.bitCount(fore & n);
+                    total += bad;
+                    weights += bad + (foreWeight * Integer.bitCount(fore & z));
+                }
+
+                if (back != 0) {
+                    final int bad = backWeight * Integer.bitCount(back & z);
+                    total += bad;
+                    weights += bad + (backWeight * Integer.bitCount(back & n));
+                }
+
+                if (hole != 0) {
+                    final int bad = holeWeight * Integer.bitCount(hole & z);
+                    total += bad;
+                    weights += bad + (holeWeight * Integer.bitCount(hole & n));
+                }
+            }
+
+            if (total > most) {
+                return Double.MAX_VALUE;
             }
         }
 
@@ -262,7 +317,143 @@ public class Template
             return Double.MAX_VALUE; // Safer
         }
 
-        return total / weights;
+        return (double) total / weights;
+    }
+
+    private static int weight (Constant.Ratio ratio)
+    {
+        final double v = ratio.getValue();
+
+        if (v != Math.rint(v)) {
+            throw new IllegalArgumentException("Template weights must be whole numbers");
+        }
+
+        return (int) v;
+    }
+
+    /** For each row and each word: the bits expected as foreground, background and hole. */
+    private synchronized int[] buildMasks ()
+    {
+        if (masks != null) {
+            return masks;
+        }
+
+        int right = 0;
+        int bottom = 0;
+
+        for (PixelDistance pix : getKeyPoints()) {
+            right = Math.max(right, pix.x);
+            bottom = Math.max(bottom, pix.y);
+        }
+
+        final int words = (right / 32) + 1;
+        final int[] m = new int[3 * words * (bottom + 1)];
+
+        for (PixelDistance pix : getKeyPoints()) {
+            final int kind = (pix.d == 0) ? 0 : ((pix.d > 0) ? 1 : 2);
+            m[(3 * ((pix.y * words) + (pix.x >> 5))) + kind] |= 1 << (pix.x & 31);
+
+            switch (kind) {
+                case 0 -> foreCount++;
+                case 1 -> backCount++;
+                default -> holeCount++;
+            }
+        }
+
+        maskWords = words;
+        maskRows = bottom + 1;
+        masks = m;
+
+        return m;
+    }
+
+    /** For places partly far outside the image. */
+    private double evaluateByPixel (int ox,
+                                    int oy,
+                                    DistanceTable distances)
+    {
+        double weights = 0;
+        double total = 0;
+
+        for (PixelDistance pix : getKeyPoints()) {
+            final int nx = ox + pix.x;
+            final int ny = oy + pix.y;
+
+            if ((nx >= 0) && (nx < distances.getWidth()) && (ny >= 0) && (ny < distances.getHeight())) {
+                final int actual = distances.getValue(nx, ny);
+
+                if (actual != ChamferDistance.VALUE_UNKNOWN) {
+                    final double weight = ((pix.d == 0) ? constants.foreWeight
+                            : ((pix.d > 0) ? constants.backWeight : constants.holeWeight)).getValue();
+                    weights += weight;
+
+                    if ((actual == 0) != (pix.d == 0)) {
+                        total += weight;
+                    }
+                }
+            }
+        }
+
+        return (weights == 0) ? Double.MAX_VALUE : (total / weights);
+    }
+
+    /** A distance table as bits: where the distance is zero, and where it is more. Neither where it is neutralized. */
+    private static class Bits
+    {
+        static final int MARGIN = 64; // On both sides, without any bits
+
+        static volatile Bits last;
+
+        final DistanceTable table;
+
+        final int width;
+
+        final int height;
+
+        final int stride;
+
+        final int foreWeight = weight(constants.foreWeight);
+
+        final int backWeight = weight(constants.backWeight);
+
+        final int holeWeight = weight(constants.holeWeight);
+
+        final int[] zero;
+
+        final int[] more;
+
+        Bits (DistanceTable table)
+        {
+            this.table = table;
+            width = table.getWidth();
+            height = table.getHeight();
+            stride = ((width + (2 * MARGIN)) / 32) + 2;
+            zero = new int[stride * height];
+            more = new int[stride * height];
+
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    final int val = table.getValue(x, y);
+
+                    if (val != ChamferDistance.VALUE_UNKNOWN) {
+                        final int[] to = (val == 0) ? zero : more;
+                        to[(y * stride) + ((x + MARGIN) >> 5)] |= 1 << ((x + MARGIN) & 31);
+                    }
+                }
+            }
+        }
+
+        /** The table is complete before the first template is tried on it, so its bits are made once. */
+        static Bits of (DistanceTable table)
+        {
+            Bits bits = last;
+
+            if ((bits == null) || (bits.table != table)) {
+                last = bits = new Bits(table);
+            }
+
+            return bits;
+        }
     }
 
     //--------------//
@@ -492,20 +683,21 @@ public class Template
     @Override
     public Point getOffset (Anchor anchor)
     {
-        final Point2D offset = offsets.get(anchor);
+        Point point = rounded[anchor.ordinal()];
 
-        // We have to round abscissa in symmetrical manner around slim rectangle
-        return switch (anchor.hSide()) {
-            case LEFT -> new Point(
-                    (int) Math.round(offset.getX() - 0.5 - 0.001),
+        if (point == null) {
+            final Point2D offset = offsets.get(anchor);
+            final HorizontalSide side = anchor.hSide();
+
+            // We have to round abscissa in symmetrical manner around slim rectangle
+            final double shift = (side == null) ? 0 : ((side == HorizontalSide.LEFT) ? (-0.001) : 0.001);
+            point = new Point(
+                    (int) Math.round((offset.getX() - 0.5) + shift),
                     (int) Math.round(offset.getY() - 0.5));
-            case null -> new Point(
-                    (int) Math.round(offset.getX() - 0.5),
-                    (int) Math.round(offset.getY() - 0.5));
-            case RIGHT -> new Point(
-                    (int) Math.round(offset.getX() - 0.5 + 0.001),
-                    (int) Math.round(offset.getY() - 0.5));
-        };
+            rounded[anchor.ordinal()] = point;
+        }
+
+        return new Point(point);
     }
 
     //-------------//
@@ -604,6 +796,7 @@ public class Template
                                  double dy)
     {
         offsets.put(anchor, new Point2D.Double(dx, dy));
+        rounded[anchor.ordinal()] = null;
     }
 
     //----------//

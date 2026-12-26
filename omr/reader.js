@@ -19,7 +19,13 @@ async function readWords(grey, w, h, oneBlock) {
   for (const b of data.blocks ?? []) for (const p of b.paragraphs) for (const l of p.lines) {
     out.push('L'); for (const x of l.words) {
       const g = x.baseline?.x1 > x.baseline?.x0 ? x.baseline : l.baseline;
-      out.push(`W\t${x.confidence}\t${box(x.bbox)}\t${g.x0}\t${g.y0}\t${g.x1}\t${g.y1}\t${x.text}`); for (const c of x.symbols) out.push(`C\t${box(c.bbox)}\t${c.text}`);
+      out.push(`W\t${x.confidence}\t${box(x.bbox)}\t${g.x0}\t${g.y0}\t${g.x1}\t${g.y1}\t${x.text}`);
+      // Now and then letters come without a place, which would fail the page: each then gets its share of the word.
+      const placed = x.symbols?.length && x.symbols.every(c => c.bbox.x1 > c.bbox.x0 && c.bbox.y1 > c.bbox.y0), letters = placed ? x.symbols : [...x.text].map(text => ({ text }));
+      letters.forEach((c, i) => {
+        const { x0, y0, x1, y1 } = x.bbox, at = k => Math.round(x0 + (x1 - x0) * k / letters.length);
+        out.push(`C\t${box(placed ? c.bbox : { x0: at(i), y0, x1: Math.max(at(i) + 1, at(i + 1)), y1 })}\t${c.text}`);
+      });
     }
   }
   return out.join('\n');

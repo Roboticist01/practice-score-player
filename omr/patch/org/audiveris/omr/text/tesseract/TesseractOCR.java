@@ -42,6 +42,7 @@ public class TesseractOCR implements OCR {
             if (v[0].equals("L")) lines.add(line = new TextLine(sheet));
             else if (v[0].equals("W") && line != null) {
                 Rectangle box = box(v, 2);
+                if (box.isEmpty()) { word = null; continue; } // Now and then a word comes without a place, which would fail the page
                 // The engine does not tell the font size: capitals are about 0.7 of it. Audiveris expects points at 300 dpi.
                 word = new TextWord(sheet, box, v[10], new Line2D.Double(num(v[6]), num(v[7]), num(v[8]), num(v[9])), Double.parseDouble(v[1]) / 100,
                     new FontInfo(false, false, Math.max(6, Math.round(box.height / .7f * 72 / 300)), null), line);

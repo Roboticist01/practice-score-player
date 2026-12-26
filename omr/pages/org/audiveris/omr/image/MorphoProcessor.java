@@ -1,4 +1,4 @@
-// Changed for the browser on 2026-12-24 from Audiveris 5.11.0: getMinMax has no try/catch in its inner loop.
+// Changed on 2026-12-26 from Audiveris 5.11.0, for speed and with the same results: close works only around pixels that are not white.
 //------------------------------------------------------------------------------------------------//
 //                                                                                                //
 //                                    M o r p h o P r o c e s s o r                               //
@@ -105,6 +105,105 @@ public class MorphoProcessor
      * @param ip the ImageProcessor
      */
     public void close (ByteProcessor ip)
+    {
+        for (int[] p : pg) {
+            if (p[2] != 255) {
+                closeAny(ip); // Not a flat element
+                return;
+            }
+        }
+
+        // Most of a page is white, and stays white, so only the neighborhood of other pixels needs work
+        final int width = ip.getWidth();
+        final int height = ip.getHeight();
+        final int sz = pg.length;
+        final byte[] pixels = (byte[]) ip.getPixels();
+        final byte[] wide = new byte[pixels.length];
+        final int[] dx = new int[sz];
+        final int[] dy = new int[sz];
+        final int[] step = new int[sz];
+        int reach = 0;
+
+        // Nearest first, as they are the likeliest to end the search
+        final Integer[] order = new Integer[sz];
+
+        for (int g = 0; g < sz; g++) {
+            order[g] = g;
+            reach = Math.max(reach, Math.max(Math.abs(pg[g][0]), Math.abs(pg[g][1])));
+        }
+
+        java.util.Arrays.sort(
+                order,
+                java.util.Comparator.comparingInt(g -> (pg[g][0] * pg[g][0]) + (pg[g][1] * pg[g][1])));
+
+        for (int g = 0; g < sz; g++) {
+            dy[g] = pg[order[g]][0];
+            dx[g] = pg[order[g]][1];
+            step[g] = (dy[g] * width) + dx[g];
+        }
+
+        // Dilation: the maximum, with 0 out of the image
+        for (int y = 0, index = 0; y < height; y++) {
+            final boolean inRows = (y >= reach) && (y < (height - reach));
+
+            for (int x = 0; x < width; x++, index++) {
+                int max = 0;
+
+                if (inRows && (x >= reach) && (x < (width - reach))) {
+                    for (int g = 0; g < sz; g++) {
+                        final int k = pixels[index + step[g]] & 0xFF;
+
+                        if (k > max) {
+                            max = k;
+
+                            if (k == 255) {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    for (int g = 0; g < sz; g++) {
+                        final int nx = x + dx[g];
+                        final int ny = y + dy[g];
+
+                        if ((nx >= 0) && (nx < width) && (ny >= 0) && (ny < height)) {
+                            max = Math.max(max, pixels[nx + (width * ny)] & 0xFF);
+                        }
+                    }
+                }
+
+                wide[index] = (byte) max;
+            }
+        }
+
+        // Erosion: the minimum, with 255 out of the image. Each pixel that is not white lowers those that reach it.
+        java.util.Arrays.fill(pixels, (byte) 255);
+
+        for (int y = 0, index = 0; y < height; y++) {
+            for (int x = 0; x < width; x++, index++) {
+                final int val = wide[index] & 0xFF;
+
+                if (val == 255) {
+                    continue;
+                }
+
+                for (int g = 0; g < sz; g++) {
+                    final int nx = x - dx[g];
+                    final int ny = y - dy[g];
+
+                    if ((nx >= 0) && (nx < width) && (ny >= 0) && (ny < height)) {
+                        final int to = nx + (width * ny);
+
+                        if ((pixels[to] & 0xFF) > val) {
+                            pixels[to] = (byte) val;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void closeAny (ByteProcessor ip)
     {
         int width = ip.getWidth();
         int height = ip.getHeight();
@@ -328,21 +427,53 @@ public class MorphoProcessor
         int pgzise = pg.length;
 
         int[] wnd = new int[2];
-        final int i = index / width;
-        final int j = index % width;
-        final int out = (type == ERODE) ? 255 : 0;
-        final int sign = (type == DILATE) ? 1 : ((type == ERODE) ? -1 : 0);
+        int i;
+        int j;
+        int k = 0;
+        int x;
+        int y = 0;
         int min = 255;
         int max = 0;
 
+        i = index / width;
+        j = index % width;
+
         for (int g = 0; g < pgzise; g++) {
-            final int[] p = pg[g];
-            final int y = i + p[0];
-            final int x = j + p[1];
-            int k = ((x >= width) || (y >= height) || (x < 0) || (y < 0)) ? out : (pixels[x + (width * y)] & 0xFF);
-            k += sign * p[2];
-            if (k < min) min = k;
-            if (k > max) max = k;
+            y = i + pg[g][0];
+            x = j + pg[g][1];
+
+            try {
+                if ((x >= width) || (y >= height) || (x < 0) || (y < 0)) {
+                    if (type == DILATE) {
+                        k = 0;
+                    }
+
+                    if (type == ERODE) {
+                        k = 255;
+                    }
+                } else {
+                    k = pixels[x + (width * y)] & 0xFF;
+                }
+            } catch (ArrayIndexOutOfBoundsException ex) {
+                k = x + (width * y);
+                logger.warn("AIOB x: {} y: {} index: {}", x, y, k);
+            }
+
+            if (type == DILATE) {
+                k += pg[g][2];
+            }
+
+            if (type == ERODE) {
+                k -= pg[g][2];
+            }
+
+            if (k < min) {
+                min = k;
+            }
+
+            if (k > max) {
+                max = k;
+            }
         }
 
         wnd[0] = min & 0xFF;

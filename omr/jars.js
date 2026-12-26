@@ -1,6 +1,7 @@
 // Written by build.sh
 self.OMR_JARS = [
   "patch.jar",
+  "pages.jar",
   "angus-activation-2.0.2.jar",
   "apfloat-1.10.1.jar",
   "args4j-2.33.jar",
@@ -35,7 +36,6 @@ self.OMR_JARS = [
   "logback-classic-1.4.14.jar",
   "logback-core-1.4.14.jar",
   "org.apache.commons.io-2.4.jar",
-  "pages.jar",
   "pdfbox-3.0.6.jar",
   "pdfbox-io-3.0.6.jar",
   "proxymusic-4.0.3.jar",

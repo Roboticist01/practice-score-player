@@ -20,7 +20,7 @@ java -jar "$T/ecj.jar" --release 21 -proc:none -nowarn -cp "$T/pages:$CP" -d "$T
 mkdir -p jars
 (cd "$T/out" && zip -qrX patch.jar .)
 cp "$T/out/patch.jar" jars/patch.jar
-# The part shared with server/server.py
+# The part shared with server/server.py: PageReader, and faster versions of a few classes
 (cd "$T/pages" && zip -qrX pages.jar .)
 cp "$T/pages/pages.jar" jars/pages.jar
 # Everything but the native libraries and what only the desktop window uses.
@@ -30,6 +30,6 @@ for j in "$T"/x/opt/audiveris/lib/app/*.jar; do
     *) cp "$j" jars/ ;;
   esac
 done
-(cd jars && ls *.jar | grep -v '^patch.jar$' | sed 's/.*/  "&",/' | { echo '// Written by build.sh'; echo 'self.OMR_JARS = ['; echo '  "patch.jar",'; cat; echo '];'; }) > jars.js
+(cd jars && ls *.jar | grep -vx -e patch.jar -e pages.jar | sed 's/.*/  "&",/' | { echo '// Written by build.sh'; echo 'self.OMR_JARS = ['; echo '  "patch.jar",'; echo '  "pages.jar",'; cat; echo '];'; }) > jars.js
 curl -fsSL --retry 5 --retry-all-errors -o LICENSE "https://raw.githubusercontent.com/Audiveris/audiveris/$V/LICENSE"
 echo "Built $(du -sh jars | cut -f1) in omr/jars"

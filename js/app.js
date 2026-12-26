@@ -305,7 +305,7 @@ const upTo = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 // A name for the contents of a file, so that its pages are found again.
 const fingerprint = buf => { const b = new Uint8Array(buf); let x = 0x811c9dc5, y = b.length; for (let i = 0; i < b.length; i++) { x = Math.imul(x ^ b[i], 0x01000193); y = Math.imul(y ^ b[i], 0x5bd1e995) ^ (y >>> 15); } return (x >>> 0).toString(36) + (y >>> 0).toString(36) + b.length.toString(36); };
 // Seconds a page takes, as measured here before, or a first guess.
-const pace = async reader => (await store.get('pace'))?.[reader.server ? 'server' : 'browser'] ?? (reader.server ? 20 : 100) / reader.readers;
+const pace = async reader => (await store.get('pace2'))?.[reader.server ? 'server' : 'browser'] ?? (reader.server ? 9 : 45) / reader.readers;
 
 async function askPages(total, have, reader) {
   const each = await pace(reader), box = $('ask'), from = $('pfrom'), to = $('pto'); from.max = to.max = to.value = total; from.value = 1;
@@ -350,7 +350,7 @@ async function openPages(buf, name, mine) {
     await readPages(buf, todo, { reader, signal, tell, got: async (n, files) => {
       kept.set(n, files); have.add(n); fresh++; doc.have = [...have]; await store.set(`page:${key}:${n}`, files); store.set('docs', docs);
     } });
-    if (fresh > 3) store.set('pace', { ...await store.get('pace'), [reader.server ? 'server' : 'browser']: (Date.now() - began) / 1000 / fresh });
+    if (fresh > 3) store.set('pace2', { ...await store.get('pace2'), [reader.server ? 'server' : 'browser']: (Date.now() - began) / 1000 / fresh });
   } catch (e) {
     if (!signal.aborted || job !== mine) throw e;
     const ready = start(); if (fresh && (want?.length ?? 0) > 1) { say(`Stopped. ${have.size === 1 ? 'The page' : `The ${have.size} pages`} read so far ${have.size === 1 ? 'is' : 'are'} kept: open the same file again to carry on.`); if (ready.length) offer(`Open the first ${ready.length === 1 ? 'page' : `${ready.length} pages`}`, () => { say(); show(ready, { zoom: +$('zoom').value }).then(() => say(SCANNED), err => say(err.message)); }); }
