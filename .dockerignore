@@ -1,3 +1,6 @@
 .git
-omr
 **/__pycache__
+omr/*
+!omr/jars
+omr/jars/*
+!omr/jars/pages.jar

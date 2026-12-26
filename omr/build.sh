@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuilds omr/jars from the official Audiveris release and the changes in omr/patch.
+# Rebuilds omr/jars from the official Audiveris release and the source in omr/pages and omr/patch.
 # Needs curl, sha256sum, dpkg-deb, zip and Java 17 or later.
 set -eu
 cd "$(dirname "$0")"
@@ -15,10 +15,14 @@ curl -fsSL -o "$T/ecj.jar" "https://repo1.maven.org/maven2/$J" ||
   curl -fsSL --retry 5 --retry-all-errors -o "$T/ecj.jar" "https://maven-central.storage-download.googleapis.com/maven2/$J"
 echo "3f3b20eb897228435ed74d7f15de7a2ca637af3156a46e1000a61230bde70562  $T/ecj.jar" | sha256sum -c
 CP=$(ls "$T"/x/opt/audiveris/lib/app/*.jar | tr '\n' ':')
-java -jar "$T/ecj.jar" --release 21 -proc:none -nowarn -cp "$CP" -d "$T/out" patch
+java -jar "$T/ecj.jar" --release 21 -proc:none -nowarn -cp "$CP" -d "$T/pages" pages
+java -jar "$T/ecj.jar" --release 21 -proc:none -nowarn -cp "$T/pages:$CP" -d "$T/out" patch
 mkdir -p jars
 (cd "$T/out" && zip -qrX patch.jar .)
 cp "$T/out/patch.jar" jars/patch.jar
+# The part shared with server/server.py
+(cd "$T/pages" && zip -qrX pages.jar .)
+cp "$T/pages/pages.jar" jars/pages.jar
 # Everything but the native libraries and what only the desktop window uses.
 for j in "$T"/x/opt/audiveris/lib/app/*.jar; do
   case $(basename "$j") in

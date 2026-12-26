@@ -5,29 +5,115 @@ import java.lang.reflect.*;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import org.audiveris.omr.score.PartwiseBuilder;
-import org.audiveris.omr.score.Score;
-import org.audiveris.omr.sheet.Book;
+import org.audiveris.omr.score.*;
+import org.audiveris.omr.sheet.*;
+import org.audiveris.omr.constant.Constant;
+import org.audiveris.omr.image.ImageLoading;
+import org.audiveris.omr.step.OmrStep;
 import org.audiveris.omr.step.RunClass;
 import org.audiveris.proxymusic.ScorePartwise;
 
 /**
- * Audiveris runs this on the finished book. It writes each movement as MusicXML, straight from the proxymusic
- * annotations, and exits at once: Audiveris's own export and clean-up do not return in the browser's Java engine.
+ * Audiveris runs this on a file instead of its own book handling. It reads one page at a time, in the order asked for,
+ * forgets each page once it is written, and leaves joining the pages to js/merge.js.
+ *
+ * Every staff group of every system becomes a part of its own ("P1" up to the number of parts in all systems), as
+ * Audiveris would otherwise match them by name, which fails on scores where instruments come and go.
  */
-public class ScoreWriter extends RunClass {
-    public ScoreWriter (Book book, SortedSet<Integer> sheetIds) { super(book, sheetIds); }
+public class PageReader extends RunClass {
+    /** Where page numbers come from and results go: standard input and files here, the web page in the browser. */
+    public static class Link {
+        private final BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
+        private final File dir = new File(System.getProperty("score.results", "."));
+
+        /** The next page to read, or 0 when there are no more. */
+        public int next () throws IOException {
+            String s = in.readLine();
+            return s == null || s.isBlank() ? 0 : Integer.parseInt(s.trim());
+        }
+
+        public void pages (int count) { System.out.println("PAGES " + count); }
+
+        /** One file for each movement on the page. The page is done once all are there. */
+        public void done (int page, List<String> found) throws IOException {
+            for (int i = 0; i < found.size(); i++)
+                try (OutputStream out = new FileOutputStream(new File(dir, "page-" + page + "-" + i + ".xml"))) {
+                    out.write(found.get(i).getBytes(StandardCharsets.UTF_8));
+                }
+            System.out.println("DONE " + page + " " + found.size());
+        }
+    }
+
+    public static Link link;
+
+    public PageReader (Book book, SortedSet<Integer> sheetIds) { super(book, sheetIds); }
 
     @Override
     public void process () {
-        int status = 0, count = 0;
-        for (Score score : book.getScores()) {
-            try (OutputStream out = new FileOutputStream(System.getProperty("score.results") + "/result-" + (count + 1) + ".musicxml")) {
-                out.write(toXml(PartwiseBuilder.build(score)).getBytes(StandardCharsets.UTF_8));
-                System.out.println("Movement " + ++count + " written");
-            } catch (Exception ex) { ex.printStackTrace(); status = 1; }
+        if (link == null) link = new Link();
+        int status = 0;
+        try {
+            link.pages(book.getStubs().size());
+            for (int n; (n = link.next()) > 0;) link.done(n, read(n));
+        } catch (Throwable ex) { ex.printStackTrace(System.out); status = 1; }
+        System.out.flush();
+        System.exit(status); // Audiveris's own clean-up does not return in the browser's Java engine
+    }
+
+    private List<String> read (int n) {
+        List<String> found = new ArrayList<>();
+        SheetStub stub = n <= book.getStubs().size() ? book.getStub(n) : null;
+        if (stub == null) return found;
+        System.out.println("READING " + n);
+        try {
+            sharpen(stub);
+            List<Score> scores = new ArrayList<>();
+            book.transcribe(List.of(stub), scores, false);
+            for (Score score : scores) {
+                String systems = separate(score, stub);
+                if (!systems.isEmpty()) found.add(toXml(PartwiseBuilder.build(score)).replaceFirst("<score-partwise", "<!--systems " + systems + "--><score-partwise"));
+            }
+        } catch (Exception ex) { // A cover or a page of text: carry on with the next page
+            System.out.println("Page " + n + " gave no music: " + ex);
+        } finally {
+            stub.setModified(false); // so that it is dropped, not stored
+            stub.swapSheet();
         }
-        System.exit(status);
+        return found;
+    }
+
+    private static final int GAP = 20; // pixels between staff lines that Audiveris reads best
+    private static int dpi = 300;
+
+    /** Draws the page again, larger or smaller, if its staves are far from the best size. The next pages start from that. */
+    private static void sharpen (SheetStub stub) throws Exception {
+        if (!stub.getBook().getInputPath().toString().toLowerCase().endsWith(".pdf")) return;
+        stub.reachStep(OmrStep.SCALE, false);
+        int gap = stub.getSheet().getScale().getInterline(), want = Math.max(120, Math.min(500, Math.round((float) dpi * GAP / gap)));
+        if (gap >= GAP * .85 && gap <= GAP * 1.6 || Math.abs(want - dpi) < 30) return;
+        Field all = ImageLoading.class.getDeclaredField("constants"); all.setAccessible(true);
+        Field one = all.get(null).getClass().getDeclaredField("pdfResolution"); one.setAccessible(true);
+        ((Constant.Integer) one.get(all.get(null))).setValue(dpi = want);
+        System.out.println("Staff lines are " + gap + " pixels apart, so pages are drawn at " + dpi + " dpi");
+        stub.reset();
+    }
+
+    /** Numbers the parts of all systems in a row. Returns how many parts each system has. */
+    private static String separate (Score score, SheetStub stub) {
+        List<LogicalPart> all = new ArrayList<>();
+        StringBuilder counts = new StringBuilder();
+        for (PageRef page : score.getPageRefs(List.of(stub))) for (SystemRef system : page.getSystems()) {
+            for (PartRef ref : system.getParts()) {
+                LogicalPart part = new LogicalPart(all.size() + 1, ref.getStaffCount(), ref.getStaffConfigs());
+                part.setName(ref.getName());
+                all.add(part);
+                ref.setLogicalId(part.getId());
+                ref.getRealPart().setId(part.getId());
+            }
+            counts.append(counts.isEmpty() ? "" : " ").append(system.getParts().size());
+        }
+        score.setLogicalParts(all);
+        return counts.toString();
     }
 
     private static String toXml (ScorePartwise score) throws Exception {

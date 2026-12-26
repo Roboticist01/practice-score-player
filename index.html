@@ -37,9 +37,9 @@
   </div>
   <input id="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Position in the piece">
 </header>
-<div id="note" hidden><p id="msg" role="status"></p><progress id="prog" max="1" hidden></progress><button id="cancel" hidden>Cancel</button><button id="close">Close</button></div>
+<div id="note" hidden><p id="msg" role="status"></p><progress id="prog" max="1" hidden></progress><button id="peek" hidden></button><button id="cancel" hidden>Stop</button><button id="close">Close</button></div>
 <main>
-  <section id="view" tabindex="0" aria-label="Score. Click a bar to play from there."><div id="paper"><div id="sheet"></div><i id="hl"></i><i id="line"></i></div><canvas id="roll" hidden></canvas></section>
+  <section id="view" tabindex="0" aria-label="Score. Click a bar to play from there."><nav id="part" hidden><button id="prevpart" aria-label="Earlier bars">‹</button><p id="partname"></p><button id="nextpart" aria-label="Later bars">›</button><label>Go to bar <input id="goto" inputmode="numeric"></label></nav><div id="paper"><div id="sheet"></div><i id="hl"></i><i id="line"></i></div><canvas id="roll" hidden></canvas></section>
   <aside>
     <section class="opts">
       <h2>Playback</h2>
@@ -58,13 +58,22 @@
     <section><h2>Instruments</h2><div id="parts"></div></section>
     <footer>
       <p>Opens MusicXML (.musicxml, .xml, .mxl), MIDI, and printed scores as PDF, PNG, JPEG or TIFF. Handwritten scores cannot be read.</p>
-      <p>Scores stay in this browser, unless this site has its own converter: then PDFs and pictures are sent to it and deleted once they are read. Notation by OpenSheetMusicDisplay, PDF reading by <a href="https://github.com/Audiveris/audiveris">Audiveris</a>, which runs in the browser <a href="https://cheerpj.com">built with CheerpJ</a>. Sounds from the FluidR3 GM set, <a href="https://creativecommons.org/licenses/by/3.0/us/">CC BY 3.0</a>.</p>
+      <p>Scores stay in this browser, unless this site has its own converter: then PDFs and pictures are sent to it and deleted once they are read. The pages of your last three PDFs are kept in this browser, so that reading can be carried on later. Notation by OpenSheetMusicDisplay, PDF reading by <a href="https://github.com/Audiveris/audiveris">Audiveris</a>, which runs in the browser <a href="https://cheerpj.com">built with CheerpJ</a>, and Tesseract. Sounds from the FluidR3 GM set, <a href="https://creativecommons.org/licenses/by/3.0/us/">CC BY 3.0</a>.</p>
     </footer>
   </aside>
 </main>
+<dialog id="ask" aria-labelledby="askhead">
+  <form method="dialog">
+    <h2 id="askhead"></h2>
+    <p>Choose the pages to read. A movement or two is quicker than the whole piece, and you can read the rest later.</p>
+    <p class="range"><label>From page <input id="pfrom" type="number" min="1" value="1" required></label><label>to page <input id="pto" type="number" min="1" required></label></p>
+    <p id="asktime" role="status"></p>
+    <p class="btns"><button value="read" id="askread">Read these pages</button><button value="" formnovalidate>Cancel</button></p>
+  </form>
+</dialog>
 <div id="drop" hidden>Drop the score to open it</div>
 <script src="lib/opensheetmusicdisplay.min.js"></script>
-<script src="js/musicxml.js"></script><script src="js/midi.js"></script><script src="js/timeline.js"></script>
+<script src="js/musicxml.js"></script><script src="js/merge.js"></script><script src="js/sections.js"></script><script src="js/midi.js"></script><script src="js/timeline.js"></script>
 <script src="js/sampler.js"></script><script src="js/player.js"></script><script src="js/sample.js"></script>
 <script src="js/convert.js"></script><script src="js/midi-out.js"></script>
 <script src="js/app.js"></script>

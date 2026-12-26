@@ -19,7 +19,7 @@ window.writeMIDI = (score, tl, player) => {
     const prog = n => m.inst && m.inst !== 'drums' ? programOf(m.inst) : n.prog ?? p.prog, evs = [{ t: 0, o: 0, b: text(3, p.name) }, { t: 0, o: 1, b: [176 | ch, 7, Math.round(m.vol * 127)] }];
     let cur = -1;
     for (const { n, on, off } of notes) {
-      const c = allDrums(n) ? 9 : ch, key = Math.max(0, Math.min(127, Math.round(n.midi))), t = tick(on);
+      const c = allDrums(n) ? 9 : ch, key = Math.max(0, Math.min(127, Math.round(n.midi + (c === 9 ? 0 : player.shift(i))))), t = tick(on);
       if (c !== 9 && prog(n) !== cur) { cur = prog(n); evs.push({ t, o: 3, b: [192 | c, cur] }); }
       evs.push({ t, o: 4, b: [144 | c, key, Math.max(1, Math.min(127, Math.round(n.vel)))] }, { t: Math.max(t + 1, tick(off)), o: 2, b: [128 | c, key, 0] });
     }

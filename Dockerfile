@@ -12,13 +12,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && curl -fsSL -o /opt/tessdata/eng.traineddata https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.1.0/eng.traineddata \
  && echo "${TESSDATA_SHA}  /opt/tessdata/eng.traineddata" | sha256sum -c \
  && rm -rf /tmp/a.deb /var/lib/apt/lists/* && useradd -m player
-ENV HOST=0.0.0.0 PORT=8000 TESSDATA_PREFIX=/opt/tessdata JAVA_TOOL_OPTIONS=-Xmx3g PYTHONUNBUFFERED=1
+ENV HOST=0.0.0.0 PORT=8000 TESSDATA_PREFIX=/opt/tessdata PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY index.html style.css ./
 COPY js js
 COPY lib lib
 COPY sounds sounds
 COPY server server
+COPY omr/jars/pages.jar omr/jars/pages.jar
 USER player
 EXPOSE 8000
 CMD ["python3", "server/server.py"]

@@ -68,8 +68,9 @@ window.Player = class {
     this.i = this.index(this.q); this.beatQ = this.q; this.anchors.push({ t: this.t, q: this.q });
     this.tick(); this.timer = setInterval(() => this.tick(), 30);
   }
-  tick() {
-    const c = this.ctx, horizon = c.currentTime + (document.hidden ? 1.3 : .15), end = this.loop?.[1] ?? this.tl.total;
+  // `ahead`: seconds to schedule now, for callers about to keep the browser busy.
+  tick(ahead = 0) {
+    const c = this.ctx, horizon = c.currentTime + Math.max(document.hidden ? 1.3 : .15, ahead), end = this.loop?.[1] ?? this.tl.total;
     if (this.done) { if (c.currentTime > this.t + .6) { this.pause(); this.q = this.loop?.[0] ?? 0; this.onend?.(); } return; }
     if (this.t < c.currentTime - .05) this.t = c.currentTime + .05; // the browser stalled: carry on from here
     for (let guard = 0; guard < 5000 && this.t < horizon; guard++) {
@@ -95,8 +96,10 @@ window.Player = class {
     if (!start) { this.voices.get(x)?.stop(this.t); this.voices.delete(x); return; }
     const { n, part } = x, m = this.mix[part], out = this.strips[part].gain;
     const drum = m.inst === 'drums' || (!m.inst && (n.drum || this.score.parts[part].drums));
-    this.voices.set(x, drum ? startDrum(this.ctx, out, n.midi, n.vel, this.t) : startVoice(this.ctx, out, this.instrument(part, n), n.midi, n.vel, this.t));
+    this.voices.set(x, drum ? startDrum(this.ctx, out, n.midi, n.vel, this.t) : startVoice(this.ctx, out, this.instrument(part, n), n.midi + this.shift(part), n.vel, this.t));
   }
+  // Semitones between the key a part was read in and the one chosen for it.
+  shift(part) { const t = this.mix[part].key; return t === undefined || t === null ? 0 : t - (this.score.parts[part].trans || 0); }
   instrument(part, n) { const m = this.mix[part]; return m.inst && m.inst !== 'drums' ? m.inst : instrumentFor(n.prog ?? this.score.parts[part].prog); }
   silence(t) { for (const v of this.voices.values()) v?.stop(t, true); this.voices.clear(); }
   // The position being heard right now.

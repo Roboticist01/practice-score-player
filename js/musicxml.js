@@ -109,12 +109,13 @@ window.parseMusicXML = xml => {
         for (const k of ['dacapo', 'dalsegno', 'segno', 'coda', 'tocoda', 'fine']) if (s.hasAttribute(k)) M[k] = true;
       };
       for (const n of mEl.children) switch (n.tagName) {
+        case 'print': { const n0 = +n.getAttribute('page-number'); if (!pi && n0 && n.getAttribute('new-page') === 'yes') { M.newPage = score.paged = true; M.page = n0; } break; }
         case 'attributes': {
           div = num(n, 'divisions', div);
           const k = kid(n, 'key'), t = kid(n, 'time'), tr = kid(n, 'transpose');
           if (k) fifths = num(k, 'fifths', 0);
           if (t && kid(t, 'beats')) { beats = txt(t, 'beats').split('+').reduce((a, b) => a + (+b || 0), 0) || 4; beatType = num(t, 'beat-type', 4); }
-          if (tr) trans = num(tr, 'chromatic', 0) + 12 * num(tr, 'octave-change', 0);
+          if (tr) { trans = num(tr, 'chromatic', 0) + 12 * num(tr, 'octave-change', 0); part.trans ??= trans; }
           M.beats = beats; M.beatType = beatType;
           break;
         }
